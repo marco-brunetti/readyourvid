@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}Turn a video into an article - Read Your Vid{% endblock %}
+{% block body_class %}browse{% endblock %}
+
+{% block content %}
+<div class="index">
+  <div class="intro">
+    <h1>Turn a video into an article</h1>
+    <p class="lede">Search YouTube, follow channels, or paste a link. Read a summary, key points, and timestamped sections.</p>
+  </div>
+
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
+
+  <section class="channels" aria-labelledby="channels-heading">
+    <h2 id="channels-heading">Followed channels</h2>
+    {% if let Some(message) = channels_error %}
+    <p class="error" role="alert">{{ message }}</p>
+    {% endif %}
+    {% if has_channels %}
+    <ul class="channel-list">
+      {% for channel in channels %}
+      <li class="channel-item">
+        <a href="/channel/{{ channel.id }}" data-loading="Loading channel">{{ channel.title }}</a>
+        <form method="post" action="/channels/{{ channel.id }}/delete" data-loading="Removing channel">
+          <button type="submit" class="secondary">Remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">No followed channels yet</p>
+    {% endif %}
+    <form class="card" method="post" action="/channels" data-loading="Adding channel">
+      <div class="field">
+        <label for="channel">Add channel by URL or channel ID</label>
+        <input id="channel" name="channel" type="text" required
+               placeholder="https://www.youtube.com/channel/UC...">
+      </div>
+      <button type="submit">Add channel</button>
+    </form>
+  </section>
+
+  <form class="card" method="post" action="/" data-loading="Loading video">
+    <div class="field">
+      <label for="url">YouTube URL or video ID</label>
+      <input id="url" name="url" type="text" required autofocus
+             placeholder="https://www.youtube.com/watch?v=...">
+    </div>
+    {% if has_catalogue %}
+    <div class="field">
+      <label for="model">Model</label>
+      <select id="model" name="model">
+        {% for model in models %}
+        <option value="{{ model.id }}"{% if model.is_default %} selected{% endif %}>{{ model.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% else %}
+    <p class="hint">Using the configured model{% if let Some(model) = default_model %} {{ model }}{% endif %}; no model list was returned.</p>
+    {% endif %}
+    <button type="submit">Read it</button>
+  </form>
+</div>
+{% endblock %}

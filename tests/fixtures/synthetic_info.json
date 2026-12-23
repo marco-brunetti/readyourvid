@@ -1,0 +1,20 @@
+{
+  "id": "testvideo03",
+  "title": "Synthetic fixture video",
+  "duration": 700.0,
+  "chapters": [
+    { "start_time": 0.0, "end_time": 100.0, "title": "<Untitled Chapter 1>" },
+    { "start_time": 100.0, "end_time": 400.0, "title": "Getting started" },
+    { "start_time": 400.0, "end_time": 700.0, "title": "Wrapping up" }
+  ],
+  "subtitles": {
+    "en": [{ "ext": "vtt", "url": "http://example.invalid/en.vtt" }],
+    "live_chat": [{ "ext": "json", "url": "http://example.invalid/chat.json" }]
+  },
+  "automatic_captions": {
+    "pt-BR": [{ "ext": "vtt", "url": "http://example.invalid/pt-br.vtt" }]
+  },
+  "formats": [
+    { "language": "en", "language_preference": 10.0, "format_note": "original" }
+  ]
+}

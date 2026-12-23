@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="readyourvid_bg">#0f0f0f</color>
+    <color name="readyourvid_surface">#121212</color>
+    <color name="readyourvid_text_primary">#f1f1f1</color>
+    <color name="readyourvid_text_secondary">#aaaaaa</color>
+    <color name="readyourvid_text_inverse">#0f0f0f</color>
+    <color name="readyourvid_outline">#303030</color>
+    <color name="readyourvid_focus">#1c62b9</color>
+    <color name="readyourvid_accent">#3ea6ff</color>
+    <color name="readyourvid_error_text">#ffbfbd</color>
+    <color name="readyourvid_error_bg">#33ff5577</color>
+    <color name="readyourvid_inverted">#f1f1f1</color>
+    <color name="readyourvid_tonal">#1affffff</color>
+    <color name="readyourvid_ripple">#33ffffff</color>
+</resources>

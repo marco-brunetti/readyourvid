@@ -1,0 +1,66 @@
+# readyourvid configuration example.
+#
+# Copy this file to one of these locations and edit it:
+#   ~/.readyourvid/config.toml          per-user default
+#   ~/.readyourvid/readyourvid.<profile>.toml   named profile outside the repo, e.g. readyourvid.opencode.toml
+#   ./readyourvid.toml                  repo-local fallback, ignored by git (see .gitignore)
+# Pass a profile with: readyourvid <url> --config ~/.readyourvid/readyourvid.<profile>.toml
+# Repo-local `readyourvid.<profile>.toml` files remain a gitignored fallback.
+#
+# Never commit a real API key. Keep the real file private:
+#   chmod 600 ~/.readyourvid/config.toml
+#
+# Resolution order, first file found wins, files are never merged:
+#   --config <path>, then ./readyourvid.toml, then ~/.readyourvid/config.toml.
+# The environment variables READYOURVID_LLM_PROVIDER, READYOURVID_LLM_BASE_URL, READYOURVID_LLM_MODEL,
+# and READYOURVID_LLM_API_KEY override the matching fields of whichever file is used.
+
+# --- AI provider -----------------------------------------------------------
+# Optional. Defaults to `openai_compatible` when omitted, which keeps older
+# configs working. Other values: `chatgpt` (experimental), `openrouter`,
+# `opencode`, `anthropic`, and `gemini`. Named providers fill in their own
+# default base URL when `base_url` is omitted. ChatGPT signs in through OAuth in
+# Settings or the local web UI and stores tokens beside this file as
+# `<config>.auth.json`; it does not use an `api_key` here. Sign in with ChatGPT
+# is experimental: OpenAI's open-source SIWC plan-usage eligibility is
+# unconfirmed, and the required SIWC UI plus sign-out and remote token
+# revocation are not implemented. See the README for details.
+# provider = "openai_compatible"
+
+# --- Hosted OpenAI-compatible provider -------------------------------------
+# Required for `openai_compatible` unless set by the environment. Must start
+# with http:// or https://. Named providers have their own default base URLs:
+#   chatgpt    https://api.openai.com/v1  (experimental)
+#   openrouter https://openrouter.ai/api/v1
+#   opencode   https://opencode.ai/inference/go/openai/v1
+#   anthropic  https://api.anthropic.com
+#   gemini     https://generativelanguage.googleapis.com/v1beta
+base_url = "https://api.openai.com/v1"
+# Required. The provider's model name or id.
+model = "gpt-6.2-sol"
+# Required except for `chatgpt` (experimental). A local server accepts any
+# non-empty value.
+api_key = "sk-replace-with-your-key"
+
+# Optional. Request timeout in seconds (default 60, minimum 1).
+timeout_seconds = 60
+# Optional. Estimated-token ceiling for one transcript prompt (default 100000,
+# minimum 1000).
+context_budget_tokens = 100000
+# Optional. Parallel section requests (default 3, clamped 1 to 8).
+section_concurrency = 3
+# Optional. `auto` uses the video's own chapters when it has two or more;
+# `always` asks the model to propose subchapters (default `auto`).
+propose_structure = "auto"
+# Optional. Sent as `reasoning_effort` on every chat request, for example
+# "none" or "low". Unset uses the provider default, which for some models is
+# heavy reasoning that costs minutes per section.
+# reasoning_effort = "none"
+
+# --- Local OpenAI-compatible server ---------------------------------------
+# Remove the hosted values above, then uncomment these to use a local model.
+# base_url = "http://127.0.0.1:11434/v1"
+# model = "llama3.1"
+# api_key = "local"
+# timeout_seconds = 120
+# context_budget_tokens = 100000

@@ -1,0 +1,474 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - Read Your Vid{% endblock %}
+
+{% block content %}
+<article id="article" data-video-id="{{ video_id }}"{% if let Some(model) = model %} data-model="{{ model }}"{% endif %}{% if let Some(code) = language_code %} data-language="{{ code }}"{% endif %}>
+  <header class="facts">
+    <h1>{{ title }}</h1>
+    <dl>
+      <dt>Video</dt>
+      <dd><a href="{{ url }}" rel="noopener noreferrer">{{ url }}</a></dd>
+      {% if let Some(model) = model %}
+      <dt>Model</dt>
+      <dd>{{ model }}</dd>
+      {% endif %}
+      {% if let Some(language) = language %}
+      <dt>Language</dt>
+      <dd>{{ language }}</dd>
+      {% endif %}
+      {% if let Some(section_count) = section_count %}
+      <dt>Sections</dt>
+      <dd>{{ section_count }}</dd>
+      {% endif %}
+      {% if let Some(segmentation) = segmentation %}
+      <dt>Segmentation</dt>
+      <dd>{{ segmentation }}</dd>
+      {% endif %}
+      {% if let Some(tokens) = tokens %}
+      <dt id="article-tokens-label">Tokens</dt>
+      <dd id="article-tokens">{{ tokens }}</dd>
+      {% else %}
+      <dt id="article-tokens-label" hidden>Tokens</dt>
+      <dd id="article-tokens" hidden></dd>
+      {% endif %}
+      {% if let Some(cost) = cost %}
+      <dt id="article-cost-label">Cost</dt>
+      <dd id="article-cost">{{ cost }}</dd>
+      {% else %}
+      <dt id="article-cost-label" hidden>Cost</dt>
+      <dd id="article-cost" hidden></dd>
+      {% endif %}
+    </dl>
+  </header>
+
+  <div class="article-toolbar">
+    <button type="button" id="share-pdf-button" class="secondary"{% if streaming %} hidden{% endif %}>Share as PDF</button>
+  </div>
+
+  {% if streaming %}
+  <p id="status" role="status">Reading the video</p>
+
+  <div class="progress" id="progress">
+    <ol id="steps" class="steps" aria-live="polite">
+      <li data-stage="reading_transcript">Transcript</li>
+      <li data-stage="proposing_structure">Structure</li>
+      <li data-stage="summarising">Summary</li>
+      <li data-stage="key_points">Key points</li>
+      <li data-stage="writing_sections">Sections</li>
+      <li data-stage="ready">Ready</li>
+    </ol>
+    <div id="bar" class="bar indeterminate" role="progressbar" aria-label="Section progress"
+         aria-valuemin="0" aria-valuemax="100">
+      <div id="bar-fill" class="bar-fill"></div>
+    </div>
+    <p id="bar-text" class="bar-text">Preparing the article</p>
+  </div>
+  {% endif %}
+
+  <section class="block">
+    <h2>Summary</h2>
+    <div id="summary" class="prose">{{ summary }}</div>
+  </section>
+
+  <section class="block">
+    <h2>Key points</h2>
+    <ul id="key-points">
+      {% for point in key_points %}<li>{{ point }}</li>{% endfor %}
+    </ul>
+  </section>
+
+  <div id="sections">
+    {% for section in sections %}{% include "section.html" %}{% endfor %}
+  </div>
+
+  <div id="error" class="error" role="alert" hidden></div>
+
+  {% if streaming %}
+  <div class="actions">
+    <button type="button" id="cancel-button" class="secondary" hidden>Cancel</button>
+    <button type="button" id="retry-button" class="secondary" hidden>Retry</button>
+  </div>
+
+  <div id="no-stream" hidden>
+    <p>This browser cannot stream live updates. Open the video directly:
+      <a href="{{ url }}" rel="noopener noreferrer">{{ url }}</a>.</p>
+    <p>Or generate the article in a terminal with <code>readyourvid {{ url }}</code>.</p>
+  </div>
+  <noscript>
+    <p>JavaScript is disabled, so this page cannot fill in. Open the video directly:
+      <a href="{{ url }}" rel="noopener noreferrer">{{ url }}</a>.</p>
+    <p>Or generate the article in a terminal with <code>readyourvid {{ url }}</code>.</p>
+  </noscript>
+
+  <script>
+  (function () {
+    "use strict";
+    var root = document.getElementById("article");
+    var videoId = root.getAttribute("data-video-id");
+    var model = root.getAttribute("data-model");
+    var language = root.getAttribute("data-language");
+    var summaryEl = document.getElementById("summary");
+    var pointsEl = document.getElementById("key-points");
+    var sectionsEl = document.getElementById("sections");
+    var errorEl = document.getElementById("error");
+    var statusEl = document.getElementById("status");
+    var fallbackEl = document.getElementById("no-stream");
+    var stepsEl = document.getElementById("steps");
+    var barEl = document.getElementById("bar");
+    var barFillEl = document.getElementById("bar-fill");
+    var barTextEl = document.getElementById("bar-text");
+    var cancelButton = document.getElementById("cancel-button");
+    var retryButton = document.getElementById("retry-button");
+    var shareButton = document.getElementById("share-pdf-button");
+    // Must match the <li data-stage> labels above; an unknown stage is ignored silently.
+    var stepOrder = [
+      "reading_transcript", "proposing_structure", "summarising",
+      "key_points", "writing_sections", "ready"
+    ];
+    var lastTotal = 0;
+    var source = null;
+
+    if (!("EventSource" in window)) {
+      fallbackEl.hidden = false;
+      statusEl.hidden = true;
+      return;
+    }
+
+    function timestampSeconds(url) {
+      var match = url.match(/[?&#]t=(\d+)s?(?:&|#|$)/);
+      return match ? Number(match[1]) : null;
+    }
+
+    function formatClock(seconds, forceHours) {
+      var total = Math.max(0, Math.floor(seconds));
+      var hours = Math.floor(total / 3600);
+      var minutes = Math.floor((total % 3600) / 60);
+      var rest = total % 60;
+      function pad(value) {
+        return value < 10 ? "0" + value : String(value);
+      }
+      if (forceHours || hours > 0) {
+        return pad(hours) + ":" + pad(minutes) + ":" + pad(rest);
+      }
+      return pad(minutes) + ":" + pad(rest);
+    }
+
+    function formatRange(start, end) {
+      var forceHours = start >= 3600 || end >= 3600;
+      return formatClock(start, forceHours) + "\u2013" + formatClock(end, forceHours);
+    }
+
+    function formatTokens(value) {
+      return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+
+    function formatCost(value) {
+      if (value > 0 && value < 0.0001) {
+        var decimals = Math.min(12, Math.max(5, -Math.floor(Math.log10(value)) + 1));
+        return "$" + value.toFixed(decimals);
+      }
+      return "$" + value.toFixed(4);
+    }
+
+    function updateSession(session) {
+      if (!session) { return; }
+      var tokensEl = document.getElementById("session-tokens");
+      var costEl = document.getElementById("session-cost");
+      if (tokensEl) {
+        tokensEl.textContent = formatTokens((session.prompt_tokens || 0) + (session.completion_tokens || 0));
+      }
+      if (costEl) {
+        if (typeof session.cost_usd === "number") {
+          costEl.textContent = " \u00b7 " + formatCost(session.cost_usd);
+          costEl.hidden = false;
+        } else {
+          costEl.textContent = "";
+          costEl.hidden = true;
+        }
+      }
+    }
+
+    function updateArticleUsage(usage) {
+      if (!usage) { return; }
+      var tokensLabel = document.getElementById("article-tokens-label");
+      var tokensEl = document.getElementById("article-tokens");
+      if (tokensEl) {
+        tokensEl.textContent = formatTokens((usage.prompt_tokens || 0) + (usage.completion_tokens || 0));
+        tokensEl.hidden = false;
+      }
+      if (tokensLabel) { tokensLabel.hidden = false; }
+      var costLabel = document.getElementById("article-cost-label");
+      var costEl = document.getElementById("article-cost");
+      if (typeof usage.cost_usd === "number") {
+        if (costEl) {
+          costEl.textContent = formatCost(usage.cost_usd);
+          costEl.hidden = false;
+        }
+        if (costLabel) { costLabel.hidden = false; }
+      } else if (costEl) {
+        costEl.textContent = "";
+        costEl.hidden = true;
+        if (costLabel) { costLabel.hidden = true; }
+      }
+    }
+
+    function appendProse(container, prose) {
+      var linkPattern = /\[([^\]]+)\]\(([^)]+)\)/g;
+      var cursor = 0;
+      var match;
+      while ((match = linkPattern.exec(prose)) !== null) {
+        if (match.index > cursor) {
+          container.appendChild(document.createTextNode(prose.slice(cursor, match.index)));
+        }
+        var label = match[1];
+        var seconds = timestampSeconds(match[2]);
+        var isClock = /^\d{1,2}:\d{2}(?::\d{2})?$/.test(label);
+        var isBareSeconds = /^\d+$/.test(label);
+        if (seconds !== null && (isClock || isBareSeconds)) {
+          var link = document.createElement("a");
+          link.href = "https://www.youtube.com/watch?v=" + encodeURIComponent(videoId) +
+            "&t=" + seconds + "s";
+          link.rel = "noopener noreferrer";
+          link.target = "_blank";
+          link.textContent = isClock ? label : formatClock(seconds, seconds >= 3600);
+          container.appendChild(link);
+        } else {
+          container.appendChild(document.createTextNode(match[0]));
+        }
+        cursor = match.index + match[0].length;
+      }
+      if (cursor < prose.length) {
+        container.appendChild(document.createTextNode(prose.slice(cursor)));
+      }
+    }
+
+    function setStage(stage) {
+      var active = stepOrder.indexOf(stage);
+      if (active < 0) { return; }
+      var items = stepsEl.children;
+      for (var i = 0; i < items.length; i++) {
+        items[i].classList.remove("current", "done", "failed");
+        items[i].removeAttribute("aria-current");
+        if (i < active) {
+          items[i].classList.add("done");
+        } else if (i === active) {
+          items[i].classList.add("current");
+          items[i].setAttribute("aria-current", "step");
+        }
+      }
+    }
+
+    function markSection(index, total) {
+      lastTotal = total;
+      barEl.classList.remove("indeterminate", "failed");
+      var percent = total > 0 ? Math.min(100, Math.round((index / total) * 100)) : 0;
+      barEl.setAttribute("aria-valuemax", String(total));
+      barEl.setAttribute("aria-valuenow", String(index));
+      barEl.setAttribute("aria-valuetext", index + " of " + total);
+      barFillEl.style.width = percent + "%";
+      barTextEl.textContent = index + " of " + total;
+    }
+
+    function completeProgress() {
+      setStage("ready");
+      var items = stepsEl.children;
+      if (items.length > 0) {
+        items[items.length - 1].classList.remove("current");
+        items[items.length - 1].classList.add("done");
+      }
+      var total = lastTotal > 0 ? lastTotal : 100;
+      barEl.classList.remove("indeterminate", "failed");
+      barEl.setAttribute("aria-valuemax", String(total));
+      barEl.setAttribute("aria-valuenow", String(total));
+      barEl.setAttribute("aria-valuetext", "Complete");
+      barFillEl.style.width = "100%";
+      barTextEl.textContent = "Complete";
+    }
+
+    function failProgress() {
+      barEl.classList.remove("indeterminate");
+      barEl.classList.add("failed");
+      barEl.removeAttribute("aria-valuenow");
+      barEl.setAttribute("aria-valuetext", "Failed");
+      barTextEl.textContent = "Failed";
+      var items = stepsEl.children;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].classList.contains("current")) {
+          items[i].classList.add("failed");
+          items[i].removeAttribute("aria-current");
+        }
+      }
+    }
+
+    function articleApiUrl(suffix) {
+      var url = "/api/article/" + encodeURIComponent(videoId) + suffix;
+      var params = [];
+      if (model) {
+        params.push("model=" + encodeURIComponent(model));
+      }
+      if (language) {
+        params.push("lang=" + encodeURIComponent(language));
+      }
+      if (params.length > 0) {
+        url += "?" + params.join("&");
+      }
+      return url;
+    }
+
+    function startStream() {
+      cancelButton.hidden = false;
+      retryButton.hidden = true;
+      if (source) {
+        source.close();
+      }
+      source = new EventSource(articleApiUrl("/stream"));
+
+      source.addEventListener("stage", function (event) {
+        var data = JSON.parse(event.data);
+        setStage(data.stage);
+      });
+
+      source.addEventListener("summary", function (event) {
+        var data = JSON.parse(event.data);
+        summaryEl.textContent = data.summary;
+        // A reconnect replays from index 0, so clear sections before the replay re-adds them.
+        sectionsEl.replaceChildren();
+      });
+
+      source.addEventListener("key_points", function (event) {
+        var data = JSON.parse(event.data);
+        pointsEl.replaceChildren();
+        data.key_points.forEach(function (point) {
+          var item = document.createElement("li");
+          item.textContent = point;
+          pointsEl.appendChild(item);
+        });
+      });
+
+      source.addEventListener("section", function (event) {
+        var data = JSON.parse(event.data);
+        markSection(data.index, data.total);
+        var section = document.createElement("section");
+        section.className = "section";
+        var heading = document.createElement("h2");
+        heading.textContent = data.title + " ";
+        var range = document.createElement("a");
+        range.href = "https://www.youtube.com/watch?v=" + encodeURIComponent(videoId) +
+          "&t=" + Math.max(0, Math.floor(data.start)) + "s";
+        range.rel = "noopener noreferrer";
+        range.target = "_blank";
+        range.textContent = formatRange(data.start, data.end);
+        heading.appendChild(range);
+        section.appendChild(heading);
+        var paragraph = document.createElement("p");
+        paragraph.className = "prose";
+        appendProse(paragraph, data.prose);
+        section.appendChild(paragraph);
+        sectionsEl.appendChild(section);
+      });
+
+      source.addEventListener("done", function (event) {
+        var data = {};
+        try { data = JSON.parse(event.data); } catch (ignored) {}
+        updateArticleUsage(data.usage);
+        updateSession(data.session);
+        statusEl.textContent = "";
+        completeProgress();
+        cancelButton.hidden = true;
+        retryButton.hidden = true;
+        shareButton.hidden = false;
+        source.close();
+      });
+
+      source.addEventListener("error", function (event) {
+        if (!event.data) {
+          return;
+        }
+        var message = "The article could not be generated.";
+        try {
+          var data = JSON.parse(event.data);
+          if (data.message) { message = data.message; }
+        } catch (ignored) {}
+        errorEl.textContent = message;
+        errorEl.hidden = false;
+        failProgress();
+        cancelButton.hidden = false;
+        retryButton.hidden = false;
+        shareButton.hidden = true;
+        source.close();
+      });
+    }
+
+    function resetStreamingState() {
+      summaryEl.textContent = "";
+      pointsEl.replaceChildren();
+      sectionsEl.replaceChildren();
+      errorEl.textContent = "";
+      errorEl.hidden = true;
+      statusEl.textContent = "Reading the video";
+      statusEl.hidden = false;
+      lastTotal = 0;
+      var items = stepsEl.children;
+      for (var i = 0; i < items.length; i++) {
+        items[i].classList.remove("current", "done", "failed");
+        items[i].removeAttribute("aria-current");
+      }
+      barEl.classList.remove("failed");
+      barEl.classList.add("indeterminate");
+      barEl.setAttribute("aria-valuemax", "100");
+      barEl.removeAttribute("aria-valuenow");
+      barEl.removeAttribute("aria-valuetext");
+      barFillEl.style.width = "";
+      barTextEl.textContent = "Preparing the article";
+      retryButton.hidden = true;
+      cancelButton.hidden = false;
+      shareButton.hidden = true;
+    }
+
+    retryButton.addEventListener("click", function () {
+      resetStreamingState();
+      startStream();
+    });
+
+    cancelButton.addEventListener("click", function () {
+      if (source) {
+        source.close();
+      }
+      cancelButton.hidden = true;
+      retryButton.hidden = true;
+      if (typeof fetch !== "function") {
+        window.location.replace("/");
+        return;
+      }
+      fetch(articleApiUrl("/cancel"), { method: "POST", keepalive: true })
+        .catch(function () {})
+        .then(function () {
+          window.location.replace("/");
+        });
+    });
+
+    startStream();
+  })();
+  </script>
+  {% endif %}
+</article>
+<script>
+(function () {
+  "use strict";
+  var button = document.getElementById("share-pdf-button");
+  if (!button) {
+    return;
+  }
+  button.addEventListener("click", function () {
+    var heading = document.querySelector("#article h1");
+    var title = heading ? heading.textContent.trim() : "";
+    if (window.ReadYourVidAndroid && typeof window.ReadYourVidAndroid.sharePdf === "function") {
+      window.ReadYourVidAndroid.sharePdf(title);
+      return;
+    }
+    window.print();
+  });
+})();
+</script>
+{% endblock %}

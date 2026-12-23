@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - Read Your Vid{% endblock %}
+{% block body_class %}browse{% endblock %}
+
+{% block content %}
+<div class="browse-page">
+  <header class="channel-header">
+    <div class="channel-banner" aria-hidden="true"></div>
+    <div class="channel-identity">
+      <div class="channel-avatar" aria-hidden="true"></div>
+      <div class="channel-info">
+        <h1>{{ title }}</h1>
+        <p class="channel-meta">YouTube channel</p>
+      </div>
+      <a class="back-link" href="/">Home</a>
+    </div>
+  </header>
+  <div class="channel-tabs" role="group" aria-label="Channel sections">
+    <span class="channel-tab active">Videos</span>
+  </div>
+
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
+
+  {% if show_empty %}
+  <p class="empty">No videos found</p>
+  {% endif %}
+
+  {% if has_videos %}
+  <div class="video-grid">
+    {% for video in videos %}{% include "video_card.html" %}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

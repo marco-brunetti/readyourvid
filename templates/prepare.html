@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - Read Your Vid{% endblock %}
+
+{% block content %}
+<div class="prepare-page">
+  <header class="browse-head">
+    <div>
+      <h1>{{ title }}</h1>
+      <p class="hint prepare-url"><a href="{{ url }}" rel="noopener noreferrer">{{ url }}</a></p>
+    </div>
+    <a class="back-link" href="/">Home</a>
+  </header>
+
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  <div class="actions">
+    <a class="link-button" href="{{ retry_url }}" data-loading="Loading video">Retry</a>
+    <a class="link-secondary" href="/">Cancel</a>
+  </div>
+  {% else %}
+    {% if has_options %}
+    <form class="card prepare-form" method="get" action="/article/{{ video_id }}" data-loading="Preparing the article">
+      {% if let Some(model) = model %}
+      <input type="hidden" name="model" value="{{ model }}">
+      {% endif %}
+      <div class="field">
+        <label for="lang">Article language</label>
+        <select id="lang" name="lang">
+          {% if has_original_options %}
+          <optgroup label="Original languages">
+            {% for option in original_options %}
+            <option value="{{ option.code }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endif %}
+          {% if has_translated_options %}
+          <optgroup label="Translated articles">
+            {% for option in translated_options %}
+            <option value="{{ option.code }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endif %}
+        </select>
+        <p class="hint">Original languages use the video's captions. Translated articles are written by the model in the chosen language from the original transcript.</p>
+      </div>
+      <div class="actions">
+        <button type="submit">Read it</button>
+        <a class="link-secondary" href="/">Cancel</a>
+      </div>
+    </form>
+    {% else %}
+    <p class="empty">No captions available for this video.</p>
+    <div class="actions">
+      <a class="link-secondary" href="/">Cancel</a>
+    </div>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

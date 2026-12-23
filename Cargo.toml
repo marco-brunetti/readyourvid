@@ -1,0 +1,33 @@
+[package]
+name = "readyourvid"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Turn a YouTube video into a grounded Markdown article with yt-dlp and an LLM"
+license = "MIT"
+
+[lib]
+name = "readyourvid"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "readyourvid"
+path = "src/main.rs"
+
+[dependencies]
+askama = "0.16"
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

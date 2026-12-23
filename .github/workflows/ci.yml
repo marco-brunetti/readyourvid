@@ -1,0 +1,70 @@
+# GitHub Actions CI for the public repository. The private GitLab upstream
+# runs the same checks in .gitlab-ci.yml.
+#
+# verify: runs scripts/verify.sh, which reads .agents/verify.json, inside the
+# official rust:1.98.1 image. The tag matches rust-toolchain.toml (1.98.1) and
+# ships rustup plus a C toolchain. Chosen over the runner's preinstalled rustup
+# so the GitHub and GitLab gates share one pinned compiler image and cannot
+# drift with ubuntu-latest.
+#
+# secret-scan: runs the pinned gitleaks release over the full git history,
+# using the shared .github/gitleaks.toml allowlist. The release archive is
+# pinned by version and SHA-256. A finding exits non-zero and fails the job;
+# --redact keeps any matched secret out of the log.
+#
+# No secrets or credentials are needed or echoed. Both jobs run with read-only
+# repository permissions.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: rust:1.98.1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4.4.0
+
+      # The image's default profile is minimal, so rustfmt and clippy, which
+      # the gate needs, are added explicitly. rustup honors rust-toolchain.toml,
+      # so the components land on the pinned 1.98.1 toolchain.
+      - name: Install Rust components
+        run: rustup component add rustfmt clippy
+
+      - name: Run verification
+        run: scripts/verify.sh
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository with full history
+        uses: actions/checkout@v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks v8.30.1
+        run: |
+          archive="$RUNNER_TEMP/gitleaks_8.30.1_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+
+      - name: Scan git history for secrets
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --config .github/gitleaks.toml --no-banner --redact --verbose

@@ -1,0 +1,33 @@
+# >>> software-lab >>>
+# software-lab: agent logs and scratch. Regenerated, never committed.
+/Logs/agent/
+/.agents/tmp/
+# <<< software-lab <<<
+
+# Rust build output
+/target/
+
+# Local LLM configs; copy readyourvid.example.toml. Never commit a real key.
+# Keep configs and profiles in ~/.readyourvid/ (for example ~/.readyourvid/readyourvid.opencode.toml)
+# and pass them with --config. Repo-local readyourvid.toml and readyourvid.<profile>.toml remain
+# ignored as a fallback.
+readyourvid.toml
+readyourvid.*.toml
+!readyourvid.example.toml
+# ChatGPT OAuth credentials, refresh lock, and atomic-write temp files live beside the config.
+*.auth.json
+*.auth.json.lock
+.*.tmp
+
+# Android build output and machine-local config
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/android/app/src/main/jniLibs/
+/android/local.properties
+/android/.idea/
+/android/*.iml
+/android/captures/
+__pycache__/
+*.pyc

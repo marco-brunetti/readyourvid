@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Read Your Vid</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_button">Settings</string>
+    <string name="retry">Retry</string>
+    <string name="loading">Loading</string>
+    <string name="loading_video">Loading video</string>
+    <string name="print_job_name">Read Your Vid article</string>
+    <string name="status_starting">Starting local server...</string>
+    <string name="status_setup_needed">Choose an AI provider in Settings to start.</string>
+    <string name="error_server_start">Could not start the local server.</string>
+    <string name="error_no_browser">No app can open this link.</string>
+    <string name="settings_provider_label">Provider</string>
+    <string name="settings_provider_chatgpt">ChatGPT</string>
+    <string name="settings_provider_openrouter">OpenRouter</string>
+    <string name="settings_provider_opencode">OpenCode</string>
+    <string name="settings_provider_anthropic">Anthropic</string>
+    <string name="settings_provider_gemini">Google Gemini</string>
+    <string name="settings_provider_openai_compatible">OpenAI-compatible</string>
+    <string name="settings_oauth_chatgpt">Continue with ChatGPT</string>
+    <string name="settings_oauth_openrouter">Connect OpenRouter</string>
+    <string name="settings_oauth_pending">Finish signing in in your browser, then return to Read Your Vid.</string>
+    <string name="settings_oauth_connected_chatgpt">Connected to ChatGPT.</string>
+    <string name="settings_oauth_connected_openrouter">Connected to OpenRouter.</string>
+    <string name="settings_base_url_label">Base URL</string>
+    <string name="settings_api_key_label">API key</string>
+    <string name="settings_api_key_hint_openrouter">OpenRouter API key</string>
+    <string name="settings_api_key_hint_opencode">OpenCode API key</string>
+    <string name="settings_api_key_hint_anthropic">Anthropic API key</string>
+    <string name="settings_api_key_hint_gemini">Gemini API key</string>
+    <string name="settings_model_label">Model</string>
+    <string name="settings_model_hint_chatgpt">Model (from ChatGPT sign-in)</string>
+    <string name="settings_model_hint_openai_compatible">gpt-6.2-sol</string>
+    <string name="settings_hint">The transcript is sent to the selected AI provider. Credentials are stored only on this device.</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_error_base_url">Enter a base URL.</string>
+    <string name="settings_error_base_url_scheme">Base URL must start with http:// or https://.</string>
+    <string name="settings_error_base_url_https">Remote endpoints must use https://. Plain http:// is allowed only for loopback addresses.</string>
+    <string name="settings_error_api_key">Enter an API key.</string>
+    <string name="settings_error_model">Enter a model id.</string>
+    <string name="settings_error_chatgpt_first">Continue with ChatGPT first.</string>
+    <string name="settings_read_failed">Could not read saved settings. Enter your settings again and save to replace the file.</string>
+    <string name="settings_save_failed">Could not save settings. Check free space and try again.</string>
+</resources>

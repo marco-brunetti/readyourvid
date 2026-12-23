@@ -1,0 +1,423 @@
+# GitHub Actions release pipeline for the public repository.
+#
+# Trigger: version tags matching v* (for example v0.1.0).
+#
+# Jobs:
+# - rust-release: builds the PC/server binaries for Linux x86_64, Windows
+#   x86_64, macOS x86_64, and macOS arm64 with the Rust toolchain pinned in
+#   rust-toolchain.toml. Each archive holds the binary, LICENSE, and
+#   readyourvid.example.toml. The binary still expects yt-dlp on PATH at
+#   runtime and does not bundle it.
+# - build-android: builds the arm64-v8a Android APK on a GitHub-hosted Ubuntu
+#   runner with the toolchain versions pinned in android/README.md. When the
+#   optional signing secrets are present (ANDROID_KEYSTORE_BASE64,
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD), it
+#   builds the unsigned release APK and signs it with zipalign and apksigner.
+#   Otherwise it builds the debug-signed sideload APK and names the asset so
+#   the signature is explicit. Signing happens in the workflow with the
+#   Android build-tools, so no key material or signing config is stored in the
+#   repository.
+# - publish: downloads every workflow artifact, writes SHA256SUMS, creates or
+#   updates the GitHub Release for the tag with the built-in GITHUB_TOKEN, and
+#   uploads all assets with --clobber so re-runs are safe.
+#
+# Build jobs run with read-only contents permission. Only the publish job gets
+# contents: write. No secret value is printed, cached, or stored in an artifact.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  rust-release:
+    name: Rust ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - target: aarch64-apple-darwin
+            runner: macos-15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4.4.0
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup show
+          rustup target add "${{ matrix.target }}"
+          expected="$(awk -F'"' '/^channel =/ {print $2}' rust-toolchain.toml)"
+          actual="$(rustc --version | awk '{print $2}')"
+          echo "Rust $actual (pinned $expected)"
+          if [ "$actual" != "$expected" ]; then
+            echo "Rust toolchain mismatch: expected $expected from rust-toolchain.toml, got $actual" >&2
+            exit 1
+          fi
+          cargo --version
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ matrix.target }}-
+
+      - name: Build release binary
+        run: cargo build --release --locked --target "${{ matrix.target }}"
+
+
+      - name: Package release archive
+        if: runner.os != 'Windows'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          package="readyourvid-${GITHUB_REF_NAME}-${TARGET}"
+          mkdir -p "dist/${package}"
+          cp "target/${TARGET}/release/readyourvid" "dist/${package}/readyourvid"
+          cp LICENSE readyourvid.example.toml "dist/${package}/"
+          tar -C dist -czf "dist/${package}.tar.gz" "${package}"
+
+      - name: Package release archive for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $package = "readyourvid-$env:GITHUB_REF_NAME-$env:TARGET"
+          New-Item -ItemType Directory -Force -Path "dist/$package" | Out-Null
+          Copy-Item -Path "target/$env:TARGET/release/readyourvid.exe" -Destination "dist/$package/readyourvid.exe"
+          Copy-Item -Path LICENSE, readyourvid.example.toml -Destination "dist/$package/"
+          Compress-Archive -Path "dist/$package" -DestinationPath "dist/$package.zip"
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: rust-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  build-android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4.4.0
+
+      - name: Check optional release signing secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets are configured; building a release-signed APK."
+          elif [ -n "$ANDROID_KEYSTORE_BASE64" ] || [ -n "$ANDROID_KEYSTORE_PASSWORD" ] || [ -n "$ANDROID_KEY_ALIAS" ] || [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Android signing secrets are only partially set. Set all of ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD. Building the debug-signed APK fallback."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No Android signing secrets configured; building the debug-signed APK fallback."
+          fi
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17.0.21.1+2'
+
+      - name: Verify JDK version
+        run: |
+          actual="$(java -version 2>&1 | awk -F '"' '/version/ {print $2}')"
+          echo "Java $actual"
+          case "$actual" in
+            17.0.21.1*) ;;
+            *)
+              echo "Expected Temurin 17.0.21.1+2, got $actual" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Set up Python 3.13
+        id: python
+        uses: actions/setup-python@v5.6.0
+        with:
+          python-version: '3.13.18'
+
+      - name: Install pinned Rust toolchain and Android target
+        run: |
+          rustup show
+          rustup target add aarch64-linux-android
+          expected="$(awk -F'"' '/^channel =/ {print $2}' rust-toolchain.toml)"
+          actual="$(rustc --version | awk '{print $2}')"
+          echo "Rust $actual (pinned $expected)"
+          if [ "$actual" != "$expected" ]; then
+            echo "Rust toolchain mismatch: expected $expected from rust-toolchain.toml, got $actual" >&2
+            exit 1
+          fi
+          cargo --version
+
+      - name: Cache Gradle
+        uses: actions/cache@v4.3.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Cache pip
+        uses: actions/cache@v4.3.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: |
+            pip-${{ runner.os }}-
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-android-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-android-${{ runner.os }}-
+
+      - name: Cache cargo-ndk
+        id: cache-cargo-ndk
+        uses: actions/cache@v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-4.1.2-${{ runner.os }}
+
+      - name: Install cargo-ndk 4.1.2
+        if: steps.cache-cargo-ndk.outputs.cache-hit != 'true'
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Verify cargo-ndk
+        run: |
+          version="$(cargo ndk --version)"
+          echo "$version"
+          case "$version" in
+            *" 4.1.2"*) ;;
+            *)
+              echo "Expected cargo-ndk 4.1.2, got $version" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Install Android SDK components and NDK
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$sdk_root" ]; then
+            echo "Android SDK directory not found: $sdk_root" >&2
+            exit 1
+          fi
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -perm -u+x 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$sdkmanager" ] || [ ! -x "$sdkmanager" ]; then
+            echo "sdkmanager not found under $sdk_root or on PATH" >&2
+            exit 1
+          fi
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$sdk_root" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$sdk_root" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;28.2.13676358"
+          {
+            echo "ANDROID_HOME=$sdk_root"
+            echo "ANDROID_SDK_ROOT=$sdk_root"
+            echo "ANDROID_NDK_HOME=$sdk_root/ndk/28.2.13676358"
+            echo "ANDROID_NDK_ROOT=$sdk_root/ndk/28.2.13676358"
+          } >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$sdk_root" > android/local.properties
+
+      - name: Decode release keystore
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/readyourvid-release.keystore"
+          if [ ! -s "$RUNNER_TEMP/readyourvid-release.keystore" ]; then
+            echo "Decoded release keystore is empty" >&2
+            exit 1
+          fi
+
+      - name: Build Rust Android library
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -P 24 \
+            -o android/app/src/main/jniLibs \
+            build --locked --release --lib
+
+      - name: Resolve APK version from tag
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$tag" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            major="${BASH_REMATCH[1]}"
+            minor="${BASH_REMATCH[2]}"
+            patch="${BASH_REMATCH[3]}"
+            echo "code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build unsigned release APK
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: android
+        env:
+          READYOURVID_BUILD_PYTHON: ${{ steps.python.outputs.python-path }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          ./gradlew --no-daemon assembleRelease \
+            -PskipRustAndroid=true \
+            -PappVersionName="$VERSION_NAME" \
+            -PappVersionCode="$VERSION_CODE"
+
+      - name: Sign release APK
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/readyourvid-release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          unsigned="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$unsigned" ]; then
+            echo "Expected unsigned release APK at $unsigned" >&2
+            exit 1
+          fi
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          work_dir="$RUNNER_TEMP/readyourvid-release"
+          mkdir -p "$work_dir"
+          aligned="$work_dir/app-release-aligned.apk"
+          signed="$work_dir/app-release-signed.apk"
+          "$build_tools/zipalign" -f -p 4 "$unsigned" "$aligned"
+          "$build_tools/apksigner" sign \
+            --ks "$ANDROID_KEYSTORE_FILE" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$signed" \
+            "$aligned"
+          "$build_tools/apksigner" verify "$signed"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$signed" "$GITHUB_WORKSPACE/dist/readyourvid-${GITHUB_REF_NAME}-android-release.apk"
+
+      - name: Build debug-signed APK fallback
+        if: steps.signing.outputs.enabled != 'true'
+        working-directory: android
+        env:
+          READYOURVID_BUILD_PYTHON: ${{ steps.python.outputs.python-path }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          ./gradlew --no-daemon assembleDebug \
+            -PskipRustAndroid=true \
+            -PappVersionName="$VERSION_NAME" \
+            -PappVersionCode="$VERSION_CODE"
+          apk="$PWD/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$apk" ]; then
+            echo "Expected debug APK at $apk" >&2
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$apk" "$GITHUB_WORKSPACE/dist/readyourvid-${GITHUB_REF_NAME}-android-debug.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs:
+      - rust-release
+      - build-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd dist
+          files=()
+          while IFS= read -r file; do
+            files+=("$file")
+          done < <(find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No release artifacts were downloaded" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Read Your Vid $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" dist/* --clobber

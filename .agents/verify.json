@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "stack": "rust",
+  "timeoutSeconds": 900,
+  "checks": {
+    "fmt": "cargo fmt --all --check",
+    "clippy": "cargo clippy --all-targets -- -D warnings",
+    "build": "cargo build",
+    "test": "cargo test"
+  }
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ReadYourVid" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/readyourvid_bg</item>
+        <item name="android:colorBackground">@color/readyourvid_bg</item>
+        <item name="android:colorAccent">@color/readyourvid_accent</item>
+        <item name="android:textColorPrimary">@color/readyourvid_text_primary</item>
+        <item name="android:textColorSecondary">@color/readyourvid_text_secondary</item>
+        <item name="android:statusBarColor">@color/readyourvid_bg</item>
+        <item name="android:navigationBarColor">@color/readyourvid_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

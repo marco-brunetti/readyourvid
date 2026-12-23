@@ -1,0 +1,21 @@
+# gitleaks configuration for readyourvid.
+#
+# Extends the built-in default ruleset and adds one narrow allowlist entry for
+# a synthetic, non-functional credential returned by a mock server in
+# tests/oauth_flows.rs. Both the path and the value must match, and no rule is
+# disabled. Do not widen this allowlist to hide a real credential.
+
+title = "readyourvid gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic OpenRouter mock key in tests/oauth_flows.rs"
+condition = "AND"
+paths = [
+  '''^tests/oauth_flows\.rs$''',
+]
+regexes = [
+  '''^or-key-secret-1234$''',
+]

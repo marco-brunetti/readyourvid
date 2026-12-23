@@ -1,0 +1,15 @@
+<a class="video-card" href="/prepare/{{ video.video_id }}" data-loading="Loading video">
+  <div class="video-thumb">
+    <img src="https://i.ytimg.com/vi/{{ video.video_id }}/mqdefault.jpg" alt="" loading="lazy">
+    {% if let Some(duration) = video.duration_label %}
+    <span class="duration-badge">{{ duration }}</span>
+    {% endif %}
+  </div>
+  <div class="video-meta">
+    <h3 class="video-title">{{ video.title }}</h3>
+    <p class="video-channel">{{ video.channel }}</p>
+    {% if let Some(views) = video.views_label %}
+    <p class="video-views">{{ views }}</p>
+    {% endif %}
+  </div>
+</a>

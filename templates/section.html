@@ -1,0 +1,4 @@
+<section class="section">
+  <h2>{{ section.title }} <a href="{{ section.range_url }}" target="_blank" rel="noopener noreferrer">{{ section.range_label }}</a></h2>
+  <p class="prose">{% for part in section.parts %}{% if part.is_link %}<a href="{{ part.url }}" target="_blank" rel="noopener noreferrer">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}</p>
+</section>

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Search - Read Your Vid{% endblock %}
+{% block body_class %}browse{% endblock %}
+{% block search_value %}{{ query }}{% endblock %}
+
+{% block content %}
+<div class="browse-page">
+  <header class="browse-head">
+    <h1>{% if query.is_empty() %}Search{% else %}Results for "{{ query }}"{% endif %}</h1>
+    <a class="back-link" href="/">Home</a>
+  </header>
+
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
+
+  {% if show_empty %}
+  <p class="empty">No videos found</p>
+  {% endif %}
+
+  {% if has_videos %}
+  <div class="video-grid search-results">
+    {% for video in videos %}{% include "video_card.html" %}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
